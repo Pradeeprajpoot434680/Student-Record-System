@@ -17,12 +17,16 @@ const addLecture = (req, res) => {
 };
 
 
-const getLectures = (req, res) => {
-    db.query("SELECT * FROM LECTURE", [], (err, result) => {
-        if (err) return res.status(500).json(err);
-
-        res.json(result);
-    });
+ const getLectures = async (req, res) => {
+    console.log("Req come to lectures");
+    
+  try {
+    const [rows] = await db.execute("SELECT * FROM LECTURE");
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Error fetching lectures" });
+  }
 };
 
 module.exports = {

@@ -17,181 +17,189 @@ function generateToken(user) {
     );
 }
 
-const facultyRegister = (req, res) => {
-    const { Name, Designation, Email, Password } = req.body;
+const facultyRegister = async (req, res) => {
+    try {
+        const { Name, Designation, Email, Password } = req.body;
+        console.log(req.body);
 
-    db.query("SELECT * FROM FACULTY WHERE Email=?", [Email], (err, existing) => {
-        if (err) return res.status(500).json(err);
+        // 1. Check if email exists
+        const [existing] = await db.query(
+            "SELECT * FROM FACULTY WHERE Email=?",
+            [Email]
+        );
 
-        if (existing.length > 0)
-            return res.status(400).json({ message: "Email already registered" });
+        if (existing.length > 0) {
+            return res.status(400).json({
+                message: "Email already registered"
+            });
+        }
 
-      
-        bcrypt.hash(Password, 10, (err, hashedPassword) => {
-            if (err) return res.status(500).json(err);
+        // 2. Hash password
+        const hashedPassword = await bcrypt.hash(Password, 10);
 
-            db.query(
-                `INSERT INTO FACULTY (Name, Designation, Email, Password)
-                 VALUES (?, ?, ?, ?)`,
-                [Name, Designation, Email, hashedPassword],
-                (err, result) => {
-                    if (err) return res.status(500).json(err);
+        // 3. Insert faculty
+        await db.query(
+            `INSERT INTO FACULTY (Name, Designation, Email, Password)
+             VALUES (?, ?, ?, ?)`,
+            [Name, Designation, Email, hashedPassword]
+        );
 
-                    res.json({ message: "Faculty registered successfully!" });
-                }
-            );
-        });
-    });
+        res.json({ message: "Faculty registered successfully!" });
+
+    } catch (err) {
+        console.error("Error in facultyRegister:", err);
+        res.status(500).json({ message: "Internal Server Error", error: err });
+    }
 };
 
-const adminRegister = (req, res) => {
-    const { Name, email, password } = req.body;
 
-    db.query("SELECT * FROM ADMIN WHERE Email=?", [email], (err, adminRows) => {
-        if (err) return res.status(500).json(err);
+const adminRegister = async (req, res) => {
+    try {
+        const { Name, Email, Password } = req.body;
+
+        if (!Name || !Email || !Password) {
+            return res.status(400).json({ message: "All fields are required" });
+        }
+
+        // 1️⃣ Check admin exists
+        const [adminRows] = await db.query(
+            "SELECT * FROM ADMIN WHERE Email=?",
+            [Email]
+        );
 
         if (adminRows.length > 0) {
-            return res.status(400).json({ message: "Admin with this email already exists" });
+            return res.status(400).json({ message: "Admin already exists" });
         }
 
-        db.query("SELECT * FROM FACULTY WHERE Email=?", [email], (err, facultyRows) => {
-            if (err) return res.status(500).json(err);
+        // 2️⃣ Check faculty exists
+        const [facultyRows] = await db.query(
+            "SELECT * FROM FACULTY WHERE Email=?",
+            [Email]
+        );
 
-            let Fac_ID = null;
+        let Fac_ID;
 
-            if (facultyRows.length === 0) {
-               
-                bcrypt.hash(password, 10, (err, hashedPass1) => {
-                    if (err) return res.status(500).json(err);
+        // 3️⃣ If faculty not exist → create new faculty (role admin)
+        if (facultyRows.length === 0) {
+            const hashed1 = await bcrypt.hash(Password, 10);
 
-                    db.query(
-                        "INSERT INTO FACULTY (Name, Designation, Email, Password) VALUES (?, 'Admin', ?, ?)",
-                        [Name, email, hashedPass1],
-                        (err, facultyResult) => {
-                            if (err) return res.status(500).json(err);
+            const [facultyInsert] = await db.query(
+                "INSERT INTO FACULTY (Name, Designation, Email, Password) VALUES (?, 'Admin', ?, ?)",
+                [Name, Email, hashed1]
+            );
 
-                            Fac_ID = facultyResult.insertId;
+            Fac_ID = facultyInsert.insertId;
+        } else {
+            Fac_ID = facultyRows[0].Fac_ID;
+        }
 
-                           
-                            bcrypt.hash(password, 10, (err, hashedPass2) => {
-                                if (err) return res.status(500).json(err);
+        // 4️⃣ Insert into admin table
+        const hashed2 = await bcrypt.hash(Password, 10);
 
-                                db.query(
-                                    "INSERT INTO ADMIN (Fac_ID, Name, Email, Password) VALUES (?, ?, ?, ?)",
-                                    [Fac_ID, Name, email, hashedPass2],
-                                    (err, adminInsertResult) => {
-                                        if (err) return res.status(500).json(err);
+        await db.query(
+            "INSERT INTO ADMIN (Fac_ID, Name, Email, Password) VALUES (?, ?, ?, ?)",
+            [Fac_ID, Name, Email, hashed2]
+        );
 
-                                        return res.json({ message: "Admin registered successfully!" });
-                                    }
-                                );
-                            });
-                        }
-                    );
-                });
-            } else {
-                
-                Fac_ID = facultyRows[0].Fac_ID;
+        return res.json({ message: "Admin registered successfully!" });
 
-                bcrypt.hash(password, 10, (err, hashedPass) => {
-                    if (err) return res.status(500).json(err);
+    } catch (err) {
+        console.error("Admin Register Error:", err);
+        res.status(500).json({ message: "Internal server error" });
+    }
+};
 
-                    db.query(
-                        "INSERT INTO ADMIN (Fac_ID, Name, Email, Password) VALUES (?, ?, ?, ?)",
-                        [Fac_ID, Name, email, hashedPass],
-                        (err, adminResult) => {
-                            if (err) return res.status(500).json(err);
 
-                            return res.json({ message: "Admin registered successfully!" });
-                        }
-                    );
-                });
-            }
+
+const facultyLogin = async (req, res) => {
+    try {
+        const { Email, Password } = req.body;
+
+        if (!Email || !Password)
+            return res.status(400).json({ message: "Email and Password required" });
+
+        const [users] = await db.query(
+            "SELECT Fac_ID AS id, Email, Password, Name FROM FACULTY WHERE Email=?",
+            [Email]
+        );
+        console.log(users);
+        
+
+        if (users.length === 0)
+            return res.status(404).json({ message: "Faculty not found" });
+
+        const user = users[0];
+
+        const isMatch = await bcrypt.compare(Password, user.Password);
+
+        if (!isMatch)
+            return res.status(400).json({ message: "Invalid Password" });
+
+        const token = generateToken({
+            id: user.id,
+            email: user.Email,
+            role: "FACULTY"
         });
-    });
+
+        return res.json({
+            message: "Faculty logged in successfully",
+            token,
+            user
+        });
+
+    } catch (err) {
+        console.error(err);
+        return res.status(500).json({ message: "Internal Server Error", err });
+    }
 };
 
 
 
-const facultyLogin = (req, res) => {
-    const { Email, Password } = req.body;
 
-    console.log("REQ BODY:", req.body);
 
-    db.query(
-        "SELECT Fac_ID AS id, Email, Password, Name FROM FACULTY WHERE Email=?",
-        [Email],
-        (err, users) => {
-            if (err) return res.status(500).json(err);
+const adminLogin = async (req, res) => {
+    try {
+        const { Email, Password } = req.body;
 
-            console.log("DB USER ROW:", users);
-
-            if (users.length === 0)
-                return res.status(404).json({ message: "Faculty not found" });
-
-            const user = users[0];
-
-            if (!user.Password)
-                return res.status(400).json({ message: "Password not set for this faculty" });
-
-            bcrypt.compare(Password, user.Password, (err, isMatch) => {
-                if (err) return res.status(500).json(err);
-
-                if (!isMatch)
-                    return res.status(400).json({ message: "Invalid Password" });
-
-                const token = generateToken({
-                    id: user.id,
-                    email: user.Email,
-                    role: "FACULTY"
-                });
-
-                res.json({
-                    message: "Faculty logged in successfully",
-                    token,
-                    user
-                });
-            });
+        if (!Email || !Password) {
+            return res.status(400).json({ message: "Email and Password required" });
         }
-    );
-};
 
+        const [rows] = await db.query(
+            "SELECT Admin_ID AS id, Email, Password, Name FROM ADMIN WHERE Email=?",
+            [Email]
+        );
 
-const adminLogin = (req, res) => {
-    const { email, password } = req.body;
-
-    db.query(
-        "SELECT Admin_ID AS id, Email, Password, Name FROM ADMIN WHERE Email=?",
-        [email],
-        (err, users) => {
-            if (err) return res.status(500).json(err);
-
-            if (users.length === 0)
-                return res.status(404).json({ message: "Admin not found" });
-
-            const user = users[0];
-
-            bcrypt.compare(password, user.Password, (err, isMatch) => {
-                if (err) return res.status(500).json(err);
-
-                if (!isMatch)
-                    return res.status(400).json({ message: "Invalid Password" });
-
-                const token = generateToken({
-                    id: user.id,
-                    email: user.Email,
-                    role: "ADMIN"
-                });
-
-                res.json({
-                    message: "Admin logged in successfully",
-                    token,
-                    user
-                });
-            });
+        if (rows.length === 0) {
+            return res.status(404).json({ message: "Admin not found" });
         }
-    );
+
+        const user = rows[0];
+
+        const isMatch = await bcrypt.compare(Password, user.Password);
+
+        if (!isMatch) {
+            return res.status(400).json({ message: "Invalid Password" });
+        }
+
+        const token = generateToken({
+            id: user.id,
+            email: user.Email,
+            role: "ADMIN"
+        });
+
+        return res.json({
+            message: "Admin logged in successfully",
+            token,
+            user
+        });
+
+    } catch (err) {
+        console.error("Admin Login Error:", err);
+        res.status(500).json({ message: "Internal server error" });
+    }
 };
+
 
 module.exports = {
     facultyLogin,
