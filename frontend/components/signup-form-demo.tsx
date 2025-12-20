@@ -8,6 +8,7 @@ import Link from "next/link";
 import { toast } from "sonner"
 import axios from 'axios'
 import { useRouter } from "next/navigation";
+
 export default function SignUpFormDemo() {
 
   const router = useRouter();
